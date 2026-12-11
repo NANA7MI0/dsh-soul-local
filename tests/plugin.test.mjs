@@ -30,7 +30,8 @@ test('memory starts without a model; evolution remains off and both can be disab
   const handle = apply(ctx, { profile: 'test', database: ':memory:', injectHarness: false })
   try {
     assert.equal(handle.evolve, undefined)
-    assert.deepEqual(tools.map(t => t.name).sort(), ['soul_expand', 'soul_recall'])
+    // 本仓库多了 soul_archive / soul_scan（归档导出、规则扫描）
+    assert.deepEqual(tools.map(t => t.name).sort(), ['soul_archive', 'soul_expand', 'soul_recall', 'soul_scan'])
     assert.deepEqual(contexts.map(c => c.name), ['dsh-soul:memory'])
     const agent = { session: session() }
     const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '不要修改 package.json' }] }
@@ -167,7 +168,9 @@ test('enabled: tools and the four every-call contexts register exactly once', as
     const normal = contexts.filter(c => !c.name.startsWith('dsh-soul:probe:'))
     assert.deepEqual(normal.map(c => c.order).sort((a, b) => a - b), [900, 910, 920, 940, 950])
     assert.equal(new Set(contexts.map(c => c.name)).size, 10)
-    assert.deepEqual(tools.map(t => t.name).sort(), ['evolve_catalog', 'evolve_delegate', 'evolve_diagnose', 'evolve_request', 'evolve_script', 'evolve_status', 'evolve_tree', 'soul_expand', 'soul_recall'])
+    // 本仓库加了 soul_archive / soul_scan 两个工具（会话归档导出、规则冲突扫描），
+    // 所以期望列表比上游多两个。其余断言不变。
+    assert.deepEqual(tools.map(t => t.name).sort(), ['evolve_catalog', 'evolve_delegate', 'evolve_diagnose', 'evolve_request', 'evolve_script', 'evolve_status', 'evolve_tree', 'soul_archive', 'soul_expand', 'soul_recall', 'soul_scan'])
     assert.deepEqual(commands.map(c => c.name), ['evolve', 'mem'])
     for (const tool of tools) {
       assert.equal(tool.parameters.type, 'object')
