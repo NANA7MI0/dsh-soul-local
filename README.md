@@ -1,7 +1,29 @@
 # dsh-soul-local
 
-> DSH Soul 的归档增强版，基于上游 [icyaaaww/dsh-soul](https://github.com/icyaaaww/dsh-soul) v2.3.0（MIT）。
+> **给 dsh-go（手机 App）用的 DSH Soul 归档增强版。**
+> 基于上游 [icyaaaww/dsh-soul](https://github.com/icyaaaww/dsh-soul) v2.3.0（MIT）。
 > 内部插件名仍是 `dsh-soul`，装上去会覆盖官方版——这就是本仓库的定位：**用自己的版本换掉官方版**。
+
+## 先说清楚这是什么环境
+
+| | |
+|---|---|
+| **dsh-go** | Android 手机 App，Flutter 原生界面，App 内跑一个 proot 的 Ubuntu | 
+| **dsh** | DeepSeek Harness，真正的引擎，跑在 proot 里 |
+| **本插件** | 一个 Cordis 插件，装在 dsh 引擎里，通过 dsh-go App 使用 |
+
+**它不是一个独立的 App，也不是 dsh-go 的原生插件。**
+
+装法是在 dsh 引擎的 profile 里加依赖，然后重开 dsh-go App。
+
+**专门适配手机的地方**：
+
+- 归档写到 `/sdcard/Download/DSH-Go/sessions-export/`——手机共享存储，用文件管理器能直接看到
+- 用 Node 24 自带的 `zlib.zstdDecompressSync`，不依赖 `apt install zstd`——手机上装不上那个包
+- SQLite 的 `busy_timeout` 从 200 改成 5000——手机 proot 上锁竞争激烈，200 毫秒太短会反复失败
+- 懒触发不用 cron——手机上通常没有 cron 服务
+
+这些改动对桌面版 dsh 同样有效，只是**起因是手机**。
 
 ## 为什么有这个仓库
 

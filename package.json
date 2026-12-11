@@ -1,7 +1,7 @@
 {
   "name": "dsh-soul-local",
   "version": "2.3.0-local.1",
-  "description": "DSH Soul 的归档增强版（基于 2.3.0）：加了会话归档导出、规则冲突扫描、懒触发定时。内部插件名仍是 dsh-soul，装上去会覆盖官方版——这就是本仓库的定位。",
+  "description": "给 dsh-go（手机 App）用的 DSH Soul 归档增强版：在 2.3.0 基础上加会话原文归档、规则冲突扫描、懒触发定时。纯 JS，不需要 Python / zstd / cron。",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -61,9 +61,13 @@
     "test:compaction-host": "node --test tests/compaction-host.test.mjs"
   },
   "keywords": [
-    "dsh-plugin",
+    "dsh-go",
     "deepseek-harness",
-    "evolution"
+    "cordis-plugin",
+    "dsh-soul",
+    "session-archive",
+    "memory",
+    "android"
   ],
   "peerDependencies": {
     "@deepseek-ai/dsh-compaction-basic": ">=0.2.1-rc.2 <0.3.0-0"
