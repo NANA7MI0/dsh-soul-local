@@ -38,7 +38,9 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "docs/*.md"
+    "docs/*.md",
+    "CHANGELOG-local.md",
+    "scripts/reapply-patches.mjs"
   ],
   "scripts": {
     "test": "node scripts/test.mjs",
