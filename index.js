@@ -65,6 +65,8 @@ export function settings(input = {}) {
       enabled: boolean(input.memory?.enabled, true, 'memory.enabled'),
       collaboration: boolean(input.memory?.collaboration, false, 'memory.collaboration'),
       projectionBytes: integer(input.memory?.projectionBytes, 600, 160, 2000, 'memory.projectionBytes'),
+      // 本地补丁：卡片注入的总开关。false = 不往系统提示写 [骨架]，但捕获与检索照常。
+      projection: boolean(input.memory?.projection, true, 'memory.projection'),
       maxNodes: integer(input.memory?.maxNodes, 500, 50, 5000, 'memory.maxNodes'),
       tieredRetention: boolean(input.memory?.tieredRetention, false, 'memory.tieredRetention'),
       rankedRecall: boolean(input.memory?.rankedRecall, false, 'memory.rankedRecall'),
@@ -560,6 +562,7 @@ export function apply(ctx, input = {}) {
         disposers.push(ctx.systemPrompt.context({
           name: 'dsh-soul:memory', order: 940, interpolate: false,
           text: ({ agent }) => {
+            if (!config.memory.projection) return ''
             if (!agent || disposed || agent.session.header?.origin === 'subagent') return ''
             const cwd = components.cwdFor(agent)
             if (!cwd) return ''

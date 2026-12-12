@@ -78,7 +78,25 @@ index = patch("extract 判断 C", index,
   "          const last = config.memory.extract ? store.latestNode(state.scope, 'progress') : null",
   "config.memory.extract ? store.latestNode")
 
-// ── 2. store.js pragma ──
+// ── 1.5 projection 开关（2026-12-13 加） ──
+index = patch("projection 声明", index,
+  "      cardAdmission: boolean(input.memory?.cardAdmission, false, 'memory.cardAdmission'),",
+  "      cardAdmission: boolean(input.memory?.cardAdmission, false, 'memory.cardAdmission')," + N +
+  "      // 本地补丁：卡片注入的总开关。false = 不往系统提示写 [骨架]，但捕获与检索照常。" + N +
+  "      projection: boolean(input.memory?.projection, true, 'memory.projection'),",
+  "projection: boolean(input.memory?.projection")
+
+index = patch("projection 判断", index,
+  "          text: ({ agent }) => {" + N + "            if (!agent || disposed || agent.session.header?.origin === 'subagent') return ''",
+  "          text: ({ agent }) => {" + N + "            if (!config.memory.projection) return ''" + N + "            if (!agent || disposed || agent.session.header?.origin === 'subagent') return ''",
+  "if (!config.memory.projection) return ''")
+
+// ── 2. store.js pragma + 索引上限 ──
+store = patch("索引上限", store,
+  "export const MAX_SPANS_PER_SCOPE = 20000" + N + "export const MAX_ACTIVATIONS_PER_SCOPE = 20000",
+  "export const MAX_SPANS_PER_SCOPE = 60000   // 本地补丁：20000 → 60000，索引保留更久" + N + "export const MAX_ACTIVATIONS_PER_SCOPE = 60000   // 与上面同步，避免激活先被剪掉",
+  "MAX_SPANS_PER_SCOPE = 60000")
+
 store = patch("SQLite pragma", store,
   "`PRAGMA busy_timeout=200; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;`",
   "`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;`",

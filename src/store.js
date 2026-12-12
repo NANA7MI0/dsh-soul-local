@@ -9,8 +9,8 @@ import { prepareCues } from './recall-cues.js'
 export const SCHEMA_VERSION = 9
 
 /** Retention caps for the two append-only tables. Oldest rows go first. */
-export const MAX_SPANS_PER_SCOPE = 20000
-export const MAX_ACTIVATIONS_PER_SCOPE = 20000
+export const MAX_SPANS_PER_SCOPE = 60000   // 本地补丁：20000 → 60000，索引保留更久
+export const MAX_ACTIVATIONS_PER_SCOPE = 60000   // 与上面同步，避免激活先被剪掉
 
 const jsonText = value => value === null || value === undefined ? null : bounded(JSON.stringify(redactData(value)), 4000)
 const parseJson = (value, fallback) => {
