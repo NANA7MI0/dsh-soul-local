@@ -113,7 +113,7 @@ SQLite pragma             busy_timeout 200 → 5000、加 synchronous=FULL
 
 ```sh
 dsh plugin --profile web add \
-  "https://github.com/NANA7MI0/dsh-soul-local/releases/download/v2.3.0-local.1/dsh-soul-local-2.3.0-local.1.tgz"
+  "https://github.com/NANA7MI0/dsh-soul-local/releases/download/v2.3.2/dsh-soul-2.3.2.tgz"
 ```
 
 然后**划掉 App 重开**（不是重启引擎，Cordis 插件要重开 App 才加载）。

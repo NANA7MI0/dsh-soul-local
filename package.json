@@ -1,6 +1,6 @@
 {
-  "name": "dsh-soul-local",
-  "version": "2.3.1",
+  "name": "dsh-soul",
+  "version": "2.3.2",
   "description": "给 dsh-go（手机 App）用的 DSH Soul 归档增强版：在 2.3.0 基础上加会话原文归档、规则冲突扫描、懒触发定时。纯 JS，不需要 Python / zstd / cron。",
   "license": "MIT",
   "repository": {
@@ -21,7 +21,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+    "dsh": "^0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {

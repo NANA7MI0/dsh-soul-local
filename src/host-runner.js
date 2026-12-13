@@ -24,7 +24,8 @@ export function createHostRunner(ctx, { backend = 'spawn', requestTimeoutMs = 60
   const capability = parent => {
     const service = get('subagents'), agents = get('agents'), provider = service?.getProvider?.(backend)
     if (typeof service?.startActivation !== 'function' || typeof agents?.currentInitiator !== 'function') return { ok: false, reason: 'host_runner_unavailable' }
-    if (!provider?.prepareContinuable || provider.inheritsParentContext !== false || !provider.capabilities?.agentOptions) return { ok: false, reason: 'local_spawn_unavailable' }
+    const canCreate = typeof provider?.prepareContinuable === 'function' || provider?.continuable === true
+    if (!canCreate || provider.inheritsParentContext !== false || !provider.capabilities?.agentOptions) return { ok: false, reason: 'local_spawn_unavailable' }
     if (parent && agents.get(parent.id) !== parent) return { ok: false, reason: 'parent_unavailable' }
     return { ok: !stopped, backend, api: 'subagents.startActivation', supportedTargets: components?.supportedTargets ?? ['C1', 'C2', 'C3', 'C4'] }
   }

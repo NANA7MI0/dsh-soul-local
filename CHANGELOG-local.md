@@ -2,6 +2,14 @@
 
 基于 icyaaaww/dsh-soul v2.3.0。
 
+## 2.3.2
+
+### 修复
+
+- 引擎升级到 0.3.0-rc.1 后插件不再加载：`engines.dsh` 的范围原本把 0.3.0 排除在外，现在改成 `^0.3.0-rc.1`。
+- 包名从 `dsh-soul-local` 改回 `dsh-soul`，与目录名和 loader 的装配名一致。
+- 灵魂探针派子代理在新引擎上直接报「本地派发不可用」：provider 的接口从 `prepareContinuable` 方法改成了 `continuable` 标记，现在两种都认。
+
 ## 2.3.1
 
 ### 新增
