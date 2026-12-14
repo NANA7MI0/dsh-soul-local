@@ -1,3 +1,7 @@
+## 2.3.3 — 归档不再写共享存储（2026-12-15）
+
+- `soul_archive` 导出的会话 Markdown 原来落在 `/sdcard/Download/DSH-Go/sessions-export/dsh/`，那是任何 App 都能读的公共目录，而归档里是完整对话原文。现在默认写到 `~/.dsh/sessions-export/dsh/`（rootfs 私有目录），需要换位置时设环境变量 `SOUL_ARCHIVE_DIR`。旧文件不会自动搬，手动移一下即可。
+
 ## 2.3.0 — 可回溯主题与保守遗忘（2026-11-24）
 
 - 新增可选的确定性主题目录：父级只路由到可展开的原子记忆与来源，不替代历史证据。

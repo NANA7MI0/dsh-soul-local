@@ -184,7 +184,7 @@ const tools = [
   },
   {
     name: 'soul_archive',
-    description: '导出会话归档：把 dsh 的 session.vN.jsonl.zstd 转成逐字原文的 Markdown（含用户/助手消息与时间戳），写到 /sdcard/Download/DSH-Go/sessions-export/dsh/。增量导出，已存在且更新的跳过。用于补全 soul 只抽骨架、缺原文的场景；也可以配合 grep 做精确定位。',
+    description: '导出会话归档：把 dsh 的 session.vN.jsonl.zstd 转成逐字原文的 Markdown（含用户/助手消息与时间戳），写到 ~/.dsh/sessions-export/dsh/（可用 SOUL_ARCHIVE_DIR 改）。增量导出，已存在且更新的跳过。用于补全 soul 只抽骨架、缺原文的场景；也可以配合 grep 做精确定位。',
     properties: {
       full: str('可选：传 1 强制全量重导，忽略增量判断'),
       sinceDays: str('可选：只导最近 N 天内更新过的会话，默认不限'),

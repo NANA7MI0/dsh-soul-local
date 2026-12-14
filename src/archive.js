@@ -14,7 +14,9 @@ import os from "node:os"
 import zlib from "node:zlib"
 
 export const DEFAULT_SESSIONS_DIR = path.join(os.homedir(), ".dsh", "sessions")
-export const DEFAULT_OUT_DIR = path.join(os.homedir(), "..", "..", "sdcard", "Download", "DSH-Go", "sessions-export", "dsh")
+// 默认写在本机 rootfs 内，不落共享存储（/sdcard 是任何 App 都能读的公共目录）。
+// 需要换位置时设环境变量 SOUL_ARCHIVE_DIR。
+export const DEFAULT_OUT_DIR = process.env.SOUL_ARCHIVE_DIR || path.join(os.homedir(), ".dsh", "sessions-export", "dsh")
 
 /** 版本号最大的那个世代文件；同世代取 mtime 最新的。 */
 function pickGeneration(dir) {
