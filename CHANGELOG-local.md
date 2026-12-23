@@ -1,6 +1,30 @@
 # 本仓库相对上游的改动
 
-基于 icyaaaww/dsh-soul v2.3.0。
+基于 icyaaaww/dsh-soul：2.3.x 阶段基于 v2.3.0；3.0.1 起基于 v3.0.0（含 main 上的 PR #11）。
+
+## 3.0.1 — 并回上游 3.0.0 新基线（2026-12-23）
+
+本仓库把本地改动并进上游 3.0.0（main `7b58466`）：等价的用上游实现，部分重叠的保留本地或合并，上游没有的按 3.0.0 结构重打。
+
+### 保留并按 3.0.0 重打
+
+- `src/archive.js` + `soul_archive` 工具：会话原文归档导出（默认 `~/.dsh/sessions-export/dsh/`，`SOUL_ARCHIVE_DIR` 可改）。
+- `src/scan-rules.js` + `soul_scan` 工具：规则冲突候选扫描（用户抱怨 / 纠错 / 提到规则三类信号）。
+- `src/schedule-lite.js` + 每轮 `agent/pre-step` tick：懒触发（每小时最多检查一次；归档 24 小时、扫描 7 天）。与上游 Auto-Dream 并存，各管各的。
+- `memory.extract` 开关（默认 true；false = 只检索不抽取）。
+- `memory.projection` 开关（默认 true；false = 不往系统提示写记忆段，`dsh-soul:l0` 与 legacy 的 `dsh-soul:memory` 都返回空，捕获与检索照常）。
+- 索引上限 `MAX_SPANS_PER_SCOPE` / `MAX_ACTIVATIONS_PER_SCOPE` 20000 → 60000；SQLite 加 `PRAGMA synchronous=FULL`。
+- `mode: lite` 下不注册 `soul_archive` / `soul_scan`（上游测试要求 lite 只保留最小工具集），懒触发 tick 仍会跑。
+
+### 改用上游实现（本地补丁不再需要）
+
+- `engines.dsh` 兼容范围、包名 `dsh-soul`、`host-runner` 的 `continuable` 兼容、`busy_timeout=5000`。
+- 上游 3.0.0 自带：L0/L1/L2 渐进披露、双语检索与 4 视图 PPR、双时态与墓碑、MemRL/FadeMem、Auto-Dream、演化 2.0、`/soul` 控制面、`MEMORY.md` 镜像、Schema v9→v10 迁移。
+
+### 测试
+
+- 上游 `npm test`：330 项，327 通过，0 失败，3 跳过（需宿主包的 3 项跳过）。
+- 更新了 `tests/plugin.test.mjs` 两处工具清单断言（多了 `soul_archive` / `soul_scan`）。
 
 ## 2.3.2
 

@@ -27,7 +27,7 @@ test('memory starts without a model; evolution remains off and both can be disab
   assert.deepEqual(inject, ['tools', 'systemPrompt', 'commands'])
   const { ctx, tools, contexts, commands, handlers } = fakeContext()
   ctx.get = () => undefined
-  const handle = apply(ctx, { profile: 'test', database: ':memory:', injectHarness: false })
+  const handle = apply(ctx, { mode: 'legacy', profile: 'test', database: ':memory:', injectHarness: false })
   try {
     assert.equal(handle.evolve, undefined)
     // 本仓库多了 soul_archive / soul_scan（归档导出、规则扫描）
@@ -51,7 +51,7 @@ test('memory starts without a model; evolution remains off and both can be disab
 })
 
 test('soul_recall skips span search for one grounded claim and seeks evidence despite multiple hits', async () => {
-  const {ctx,tools}=fakeContext();const h=apply(ctx,{database:':memory:'})
+  const {ctx,tools}=fakeContext();const h=apply(ctx,{mode:'legacy',database:':memory:'})
   try {
     const agent={session:session()},scope=projectScope(agent.session),claim='src/a.js 的重试次数设为 3。'
     const find=async query=>JSON.parse((await tools.find(t=>t.name==='soul_recall').execute({query},{agent})).text)
@@ -68,7 +68,7 @@ test('soul_recall skips span search for one grounded claim and seeks evidence de
 
 test('explicit original lookup ranks source spans first and seeds graph recall', async () => {
   const { ctx, tools } = fakeContext()
-  const h = apply(ctx, { database: ':memory:' })
+  const h = apply(ctx, { mode: 'legacy', database: ':memory:' })
   try {
     const agent = { session: session() }, scope = projectScope(agent.session)
     const source = '第 17 节。缓存命中率在冷启动后需要重新预热，预热脚本会遍历索引目录并重建字段映射。'
@@ -95,11 +95,43 @@ test('explicit original lookup ranks source spans first and seeds graph recall',
 })
 
 
+test('soul_recall excludes current-turn spans but retains a matching earlier duplicate', async () => {
+  const { ctx, tools, handlers } = fakeContext()
+  const h = apply(ctx, { mode: 'legacy', database: ':memory:' })
+  const agent = { session: { ...session(), seq: 4, eventAt: () => undefined } }
+  const scope = projectScope(agent.session)
+  const historical = 'archived echo marker repeated phrase'
+  const events = new Map([
+    [0, { type: 'user/message', data: { message: { content: [{ type: 'text', text: historical }] } } }],
+    [1, { type: 'turn/end', data: {} }],
+    [2, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'old assistant output' }] } } }],
+    [3, { type: 'turn/end', data: {} }],
+    [4, { type: 'user/message', data: { message: { content: [{ type: 'text', text: historical }] } } }],
+    [5, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'turn-exclusive-zymurgy-74291' }] } } }],
+  ])
+  agent.session.eventAt = seq => events.get(seq)
+  h.store.putSpans(scope, 's1', [{ seq: 0, kind: 'user/message', text: historical, hash: 'old-echo' }])
+  h.store.setSpanWatermark(scope, 's1', 3)
+  const message = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'archived echo marker repeated phrase' }] }
+  try {
+    await handlers.get('agent/pre-step')({ agent, messages: [message] }, async () => ({ messages: [message] }))
+    agent.session.seq = 6
+    const recall = async query => JSON.parse((await tools.find(t => t.name === 'soul_recall').execute({ query }, { agent })).text)
+    const sourceFirst = await recall('archived echo marker repeated phrase 请查原文')
+    assert.ok(sourceFirst.spans.some(span => span.seq === 0 && span.text === historical))
+    assert.ok(sourceFirst.spans.every(span => span.seq <= 3))
+    const fallback = await recall('archived echo marker repeated phrase')
+    assert.ok(fallback.spans.some(span => span.seq === 0 && span.text === historical))
+    const currentOnly = await recall('turn-exclusive-zymurgy-74291 请查原文')
+    assert.deepEqual(currentOnly.spans, [])
+  } finally { await h.stop() }
+})
+
 test('retrieval hints require low-coverage history/detail asks, cool down per session, and expire with turns', async () => {
   const { ctx, contexts, handlers } = fakeContext()
   const dirA = mkdtempSync(join(tmpdir(), 'soul-hint-a-'))
   const dirB = mkdtempSync(join(tmpdir(), 'soul-hint-b-'))
-  const handle = apply(ctx, { database: ':memory:' })
+  const handle = apply(ctx, { mode: 'legacy', database: ':memory:' })
   const agentA = { session: { id: 'hint-a', header: { cwd: dirA } } }
   const agentB = { session: { id: 'hint-b', header: { cwd: dirB } } }
   const provider = contexts.find(c => c.name === 'dsh-soul:memory')
@@ -142,7 +174,7 @@ test('explicit evolution switch overrides the legacy alias and memory can be dis
   assert.equal(settings({ profile: 'test', enabled: true, evolution: { enabled: false } }).enabled, false)
   assert.throws(() => settings({ profile: 'test', evolution: { enabled: true } }), /显式配置 provider/)
   const { ctx, tools, contexts, commands } = fakeContext()
-  const handle = apply(ctx, { profile: 'test', database: ':memory:', evolution: { enabled: true }, memory: { enabled: false }, provider: 'p', model: 'm' })
+  const handle = apply(ctx, { mode: 'legacy', profile: 'test', database: ':memory:', evolution: { enabled: true }, memory: { enabled: false }, provider: 'p', model: 'm' })
   try {
     assert.ok(handle.evolve)
     assert.ok(tools.some(t => t.name === 'evolve_status'))
@@ -162,16 +194,14 @@ test('enabling requires an explicit model route and never inherits learning', ()
 
 test('enabled: tools and the four every-call contexts register exactly once', async () => {
   const { ctx, tools, commands, contexts } = fakeContext()
-  const handle = apply(ctx, { profile: 'test', database: ':memory:', enabled: true, provider: 'p', model: 'm' })
+  const handle = apply(ctx, { mode: 'legacy', profile: 'test', database: ':memory:', enabled: true, provider: 'p', model: 'm' })
   try {
     assert.equal(contexts.length, 10)
     const normal = contexts.filter(c => !c.name.startsWith('dsh-soul:probe:'))
     assert.deepEqual(normal.map(c => c.order).sort((a, b) => a - b), [900, 910, 920, 940, 950])
     assert.equal(new Set(contexts.map(c => c.name)).size, 10)
-    // 本仓库加了 soul_archive / soul_scan 两个工具（会话归档导出、规则冲突扫描），
-    // 所以期望列表比上游多两个。其余断言不变。
     assert.deepEqual(tools.map(t => t.name).sort(), ['evolve_catalog', 'evolve_delegate', 'evolve_diagnose', 'evolve_request', 'evolve_script', 'evolve_status', 'evolve_tree', 'soul_archive', 'soul_expand', 'soul_recall', 'soul_scan'])
-    assert.deepEqual(commands.map(c => c.name), ['evolve', 'mem'])
+    assert.deepEqual(commands.map(c => c.name), ['evolve', 'mem', 'soul'])
     for (const tool of tools) {
       assert.equal(tool.parameters.type, 'object')
       assert.equal(tool.parameters.additionalProperties, false)
