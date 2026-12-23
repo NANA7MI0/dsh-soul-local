@@ -1,35 +1,37 @@
 /**
- * 懒触发：soul 每轮挂在请求上，顺手检查「到点了吗」，到点就异步跑一次。
+ * 懒触发：soul 每轮挂在请求上，顺手检查「到点了吗」，到点就放进 worker 线程跑一次。
  *
  * 为什么不用 setInterval：引擎重启会丢定时器，而且不知道上次到底跑没跑过。
  * 用「上次运行时间戳 + 每轮检查」的方式，重启后照样能接上。
  *
- * 为什么用 setTimeout(fn, 0) 而不是 await：导出要读几十 MB、跑一秒以上，
- * 卡在请求路径上会让用户等。扔到事件循环下一轮，失败也不影响当前请求。
+ * 为什么用 worker_threads：归档要同步读/解压几十 MB，扫描要读归档；放在主线程会
+ * 卡住事件循环，把正在处理的请求拖慢几秒。工作线程里跑，主线程只收结果。
+ *
+ * 状态文件按 profile 分开：~/.dsh/dsh-soul/<profile>/archive-state.json。
  */
-import fs from "node:fs"
-import path from "node:path"
-import os from "node:os"
+import fs from 'node:fs'
+import path from 'node:path'
+import { Worker } from 'node:worker_threads'
 
 export const CHECK_INTERVAL_MS = 60 * 60 * 1000 // 每小时最多检查一次
 export const ARCHIVE_EVERY_MS = 24 * 60 * 60 * 1000 // 每天导出一次
 export const SCAN_EVERY_MS = 7 * 24 * 60 * 60 * 1000 // 每周扫描一次
 
-function statePath(home) {
-  return path.join(home, "dsh-soul", "web", "archive-state.json")
+function statePath(home, profile) {
+  return path.join(home, 'dsh-soul', profile || 'web', 'archive-state.json')
 }
 
-export function readState(home) {
+export function readState(home, profile) {
   try {
-    return JSON.parse(fs.readFileSync(statePath(home), "utf8"))
+    return JSON.parse(fs.readFileSync(statePath(home, profile), 'utf8'))
   } catch {
     return { lastArchiveAt: 0, lastScanAt: 0, lastArchiveResult: null, lastScanResult: null }
   }
 }
 
-export function writeState(home, state) {
+export function writeState(home, state, profile) {
   try {
-    const file = statePath(home)
+    const file = statePath(home, profile)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify(state, null, 2))
     return true
@@ -38,49 +40,66 @@ export function writeState(home, state) {
   }
 }
 
+/** 在 worker 线程里跑 archive/scan；主线程不阻塞。 */
+function runWorker(kind, opts) {
+  return new Promise(resolve => {
+    let done = false
+    const finish = msg => { if (done) return; done = true; resolve(msg) }
+    let worker
+    try {
+      worker = new Worker(new URL('./archive-worker.js', import.meta.url), {
+        workerData: { kind, opts },
+        resourceLimits: { maxOldGenerationSizeMb: 512 },
+        execArgv: [],
+      })
+    } catch (error) {
+      finish({ ok: false, error: String(error?.message || error) })
+      return
+    }
+    worker.once('message', msg => finish(msg))
+    worker.once('error', err => finish({ ok: false, error: String(err?.message || err) }))
+    worker.once('exit', code => { if (!done) finish({ ok: false, error: 'worker exit ' + code }) })
+  })
+}
+
 /**
  * 装钩子。每轮调用 tick()，内部节流到每小时一次检查。
- * opts: { home, archiveOut, scanOut, log }
+ * opts: { home, archiveOut, scanOut, profile, log }
  */
 export function createScheduler(opts) {
   const home = opts.home
+  const profile = opts.profile
   let lastCheck = 0
   let running = false
   const log = opts.log || (() => {})
 
   async function runArchive() {
-    const { exportAll } = await import("./archive.js")
-    const state = readState(home)
-    try {
-      const r = exportAll({ outDir: opts.archiveOut, sinceDays: 2 })
+    const state = readState(home, profile)
+    const msg = await runWorker('archive', { archiveOut: opts.archiveOut })
+    if (msg.ok) {
       state.lastArchiveAt = Date.now()
-      state.lastArchiveResult = { exported: r.exported, failed: r.failed, at: new Date().toISOString() }
-      writeState(home, state)
-      log("归档完成：" + r.exported + " 个新会话")
-    } catch (error) {
-      state.lastArchiveResult = { error: String(error?.message || error), at: new Date().toISOString() }
-      writeState(home, state)
-      log("归档失败：" + (error?.message || error))
+      state.lastArchiveResult = { exported: msg.result.exported, failed: msg.result.failed, at: new Date().toISOString() }
+      writeState(home, state, profile)
+      log('归档完成：' + msg.result.exported + ' 个新会话')
+    } else {
+      state.lastArchiveResult = { error: String(msg.error), at: new Date().toISOString() }
+      writeState(home, state, profile)
+      log('归档失败：' + msg.error)
     }
   }
 
   async function runScan() {
-    const { scanArchive, renderReport } = await import("./scan-rules.js")
-    const state = readState(home)
-    try {
-      const s = scanArchive({ dir: opts.archiveOut, sinceDays: 7 })
-      const report = renderReport(s)
-      // 报告写到用户工作区（~/workspace），不是 DSH_HOME 下面
-      const target = opts.scanOut || path.join(os.homedir(), "workspace", "规则候选-" + new Date().toISOString().slice(0, 10) + ".md")
-      fs.writeFileSync(target, report)
+    const state = readState(home, profile)
+    const msg = await runWorker('scan', { archiveOut: opts.archiveOut, scanOut: opts.scanOut })
+    if (msg.ok) {
       state.lastScanAt = Date.now()
-      state.lastScanResult = { total: s.total, files: s.files, reportPath: target, at: new Date().toISOString() }
-      writeState(home, state)
-      log("规则扫描完成：" + s.total + " 处候选")
-    } catch (error) {
-      state.lastScanResult = { error: String(error?.message || error), at: new Date().toISOString() }
-      writeState(home, state)
-      log("规则扫描失败：" + (error?.message || error))
+      state.lastScanResult = { total: msg.result.total, files: msg.result.files, reportPath: msg.result.reportPath, at: new Date().toISOString() }
+      writeState(home, state, profile)
+      log('规则扫描完成：' + msg.result.total + ' 处候选')
+    } else {
+      state.lastScanResult = { error: String(msg.error), at: new Date().toISOString() }
+      writeState(home, state, profile)
+      log('规则扫描失败：' + msg.error)
     }
   }
 
@@ -90,7 +109,7 @@ export function createScheduler(opts) {
     if (running) return
     if (now - lastCheck < CHECK_INTERVAL_MS) return
     lastCheck = now
-    const state = readState(home)
+    const state = readState(home, profile)
     const needArchive = now - (state.lastArchiveAt || 0) > ARCHIVE_EVERY_MS
     const needScan = now - (state.lastScanAt || 0) > SCAN_EVERY_MS
     if (!needArchive && !needScan) return
@@ -105,5 +124,5 @@ export function createScheduler(opts) {
     }, 0)
   }
 
-  return { tick, runArchive, runScan, readState: () => readState(home) }
+  return { tick, runArchive, runScan, readState: () => readState(home, profile) }
 }

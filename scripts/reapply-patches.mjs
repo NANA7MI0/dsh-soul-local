@@ -28,7 +28,7 @@ const checks = [
   ['工具 soul_scan', index, "name: 'soul_scan'"],
   ['execute 分支 soul_archive', index, "definition.name === 'soul_archive'"],
   ['execute 分支 soul_scan', index, "definition.name === 'soul_scan'"],
-  ['调度器创建', index, 'const scheduler = createScheduler({'],
+  ['调度器创建', index, 'createScheduler({'],
   ['每轮 tick', index, "if (scheduler) safe('soul_scheduler', () => scheduler.tick())()"],
   ['lite 跳过新工具', index, "if (isLite && (definition.name === 'soul_archive' || definition.name === 'soul_scan')) continue"],
   ['isLite 变量', index, 'const isLite = config.mode === \'lite\''],
@@ -37,6 +37,12 @@ const checks = [
   ['src/archive.js', null, 'src/archive.js'],
   ['src/scan-rules.js', null, 'src/scan-rules.js'],
   ['src/schedule-lite.js', null, 'src/schedule-lite.js'],
+  ['extract 判断（纠正写入）', index, "if (config.memory.enabled && config.memory.extract) safe('record_correction'"],
+  ['extract 判断（Auto-Dream 调度）', index, '!config.memory.enabled || !config.memory.extract || !config.dream.enabled'],
+  ['extract 判断（promote_turn）', index, 'events.length && config.memory.promote && config.memory.extract'],
+  ['调度器按 profile', index, 'profile: config.profile,'],
+  ['内存库不调度', index, "config.database === ':memory:' ? null : createScheduler("],
+  ['src/archive-worker.js', null, 'src/archive-worker.js'],
 ]
 
 let miss = 0

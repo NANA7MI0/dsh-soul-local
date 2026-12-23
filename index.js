@@ -346,9 +346,11 @@ export function apply(ctx, input = {}) {
 
   const recorder = new Recorder()
   const disposers = []
-  const scheduler = createScheduler({
+  // 内存库（测试/短命调用）不启动归档调度：不必读真实会话目录，也不污染 profile 状态文件。
+  const scheduler = config.database === ':memory:' ? null : createScheduler({
     home: process.env.DSH_HOME || path.join(homedir(), '.dsh'),
     archiveOut: DEFAULT_OUT_DIR,
+    profile: config.profile,
     log: (message) => { try { console.warn('[dsh-soul] ' + message) } catch {} },
   })
   const backgroundJobs = new Set()
@@ -728,7 +730,7 @@ export function apply(ctx, input = {}) {
     provideService('dshSoulTelemetry', telemetry)
 
     const getDreamScheduler = (scope, git) => {
-      if (!config.memory.enabled || !config.dream.enabled || disposed) return null
+      if (!config.memory.enabled || !config.memory.extract || !config.dream.enabled || disposed) return null
       let scheduler = dreamSchedulers.get(scope)
       if (!scheduler) {
         scheduler = new DreamScheduler({
@@ -844,7 +846,7 @@ export function apply(ctx, input = {}) {
             const state = recorder.get(sid)
             state.text = bounded(`${intent}\n用户纠正：${text}`, 2000)
             evolve?.observe({ scope: state.scope, taskKey: state.taskKey, taskTerms: state.terms, corrections: 1, toolErrors: 0, complete: true })
-            if (config.memory.enabled) safe('record_correction', () => {
+            if (config.memory.enabled && config.memory.extract) safe('record_correction', () => {
               const touched = recentlyTouched(store, state.scope)
               const id = recordCorrection(store, state.scope, {
                 text, intent, session: sid, branch: git.branch, gitSha: git.gitSha,
@@ -1023,7 +1025,7 @@ export function apply(ctx, input = {}) {
           }
 
           if (events.length) safe('drift_context', () => driftContext(store, state.scope, turnText(events)))()
-          if (events.length && config.memory.promote) safe('promote_turn', () => promoteTurn(store, state.scope, events, { session: sid }))()
+          if (events.length && config.memory.promote && config.memory.extract) safe('promote_turn', () => promoteTurn(store, state.scope, events, { session: sid }))()
           safe('ingest', () => ingest(store, state.scope, session))()
           const last = config.memory.extract ? store.latestNode(state.scope, 'progress') : null
           if (last) safe('record_handoff', () => recordHandoff(store, state.scope, session.id, last.claim))()

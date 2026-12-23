@@ -21,6 +21,12 @@
 - `engines.dsh` 兼容范围、包名 `dsh-soul`、`host-runner` 的 `continuable` 兼容、`busy_timeout=5000`。
 - 上游 3.0.0 自带：L0/L1/L2 渐进披露、双语检索与 4 视图 PPR、双时态与墓碑、MemRL/FadeMem、Auto-Dream、演化 2.0、`/soul` 控制面、`MEMORY.md` 镜像、Schema v9→v10 迁移。
 
+### 审查后修（同日）
+
+- `memory.extract` 补齐三处遗漏：纠正写入（`recordCorrection`）、Auto-Dream 调度、`promote_turn`。
+- 懒触发的归档/扫描改在 `worker_threads`（`src/archive-worker.js`）里跑，不再阻塞事件循环；状态文件按 profile 分目录（`dsh-soul/<profile>/archive-state.json`）；内存库（`:memory:`）不启动调度。
+- 回滚用数据库备份经 `REINDEX` 修复并通过 `PRAGMA integrity_check`；`rollback.sh` 增加「引擎仍在运行就拒绝」的检测。
+
 ### 测试
 
 - 上游 `npm test`：330 项，327 通过，0 失败，3 跳过（需宿主包的 3 项跳过）。
