@@ -30,6 +30,7 @@ import { backupMemoryDb, closeAllDbs, DB_IDLE_TTL_MS, getDb, memoryDbPath, sweep
 import { parseModelSpec, REFLECT_DELEGATE_MARKER, REFLECT_DONE_DELEGATE_MARKER, DREAM_DELEGATE_MARKER, type AgentOptionsSpec } from './delegate.js'
 import { CONFIG_DEFAULTS } from './defaults.js'
 import { activeHomeDir, homeDirPresets, resolveHomeDir, switchHomeDir } from './home-dir.js'
+import { ingestHistory } from './history.js'
 import { ensureV0SessionsMigrated } from './migrate-v0.js'
 
 import {
@@ -1495,6 +1496,12 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
     const t = event?.type
     const sid = session?.id
     const cwd = session?.header?.cwd
+    // 会话历史索引（从 dsh-soul 搬来的 span 索引）：任何 return 分支之前摄取；出错只记日志，不打断事件流。
+    try {
+      ingestHistory(session, event)
+    } catch (error) {
+      try { ctx.logger.warn('[meow-memory] history ingest failed: ' + (error instanceof Error ? error.message : String(error))) } catch { /* ignore */ }
+    }
     // 压缩信号：会话历史被压缩（内容已不在上下文）→ 释放本会话已见记录，
     // 允许之前注入/检索过的记忆被再次命中提取。
     if (t === 'compaction/summary' || t === 'compaction/start') {
@@ -2754,6 +2761,8 @@ export { PLUGIN_SOURCE, REFLECT_MARKER, isMeowTaskMessage }
 export { parseModelSpec, REFLECT_DELEGATE_MARKER, REFLECT_DONE_DELEGATE_MARKER, DREAM_DELEGATE_MARKER } from './delegate.js'
 export { collectDreamStates, collectMemoryScopes, invalidateDreamSnapshot, invalidateScopeSnapshot, headerOf, DreamStateBroadcast, type PersistedSessionLike } from './dream-signal.js'
 export { MemoryDb, memoryDbPath, getDb, closeAllDbs, backupMemoryDb, DB_IDLE_TTL_MS, sweepIdleDbs, withTempDb, openDbCount, LEVELS, newId, PROJECT_SUBCATEGORIES, projectList, projectCovers, projectLabel, relativeTime, isGlobalProject, isGlobalScope, globalProjectMarker, GLOBAL_PROJECT_CANON, GLOBAL_PROJECT_CANON_EN } from './db.js'
+export { historyDbPath, ingestHistory, searchHistory, readHistory, historyStats, segment, getHistoryDb, closeHistoryDb, openHistoryDb, HISTORY_KINDS } from './history.js'
+export { gitContext, projectScope } from './scope.js'
 export { migrateLegacy } from './migrate.js'
 export { buildHitInjection, buildInjection, buildReinjection, buildProjectSectionText, readSeen, markSearched, markAccessed, readInjected, markInjected, markProjectQueried, readProjectQueried, markWritten, readWritten, markReinjectPending, clearReinjectPending, isReinjectPending, MAX_REINJECT_PROJECTS, MAX_REINJECT_WRITTEN, sessionsFile, getCurrentProject, setCurrentProject, releaseSeen } from './inject.js'
 export { buildReflectMessage, consecutiveToolSteps, scanTurn } from './reflect.js'

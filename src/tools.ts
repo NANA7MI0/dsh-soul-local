@@ -12,6 +12,7 @@ import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { appendFileSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { findSimilar, search, tokenize, type RankedHit } from './bm25.js'
+import { searchHistory, readHistory, type HistoryHit } from './history.js'
 import { getDb, getDreamWorkspace, globalProjectMarker, isGlobalProject, projectCovers, projectLabel, projectList, relativeTime, type Level, LEVELS, type MemoryPatch, type MemoryRow, type ProjectSubcategory, PROJECT_SUBCATEGORIES } from './db.js'
 import { fillTemplate, keyedValue } from './prompt-loader.js'
 import { activeHomeDir, homeDirPresets, resolveHomeDir, switchHomeDir } from './home-dir.js'
@@ -1242,6 +1243,93 @@ function homeTool(): ToolDefinition {
   }
 }
 
+/** 会话历史索引检索（memory_history）：翻旧对话原文，不是七层记忆库。 */
+function historySearchTool(): ToolDefinition {
+  return {
+    name: 'memory_history',
+    description:
+      '在历史对话索引里检索旧会话原文（跨会话）。传多个查询词逐个搜并合并去重，命中按相关度与来源分档。' +
+      '与 memory_search 的区别：memory_search 搜的是七层记忆库，本工具搜的是历次对话的原文片段（memory_history_read 可按 seq 读回全文）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        queries: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          maxItems: 12,
+          description: '一组近义词或短语，2-6 个通常最好。越接近原文用词越准。',
+        },
+        query: { type: 'string', description: '单条查询（与 queries 二选一）' },
+        k: { type: 'number', minimum: 1, maximum: 20, description: '返回几条，默认 5' },
+      },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+      render: (_args, value) => [{ type: 'text' as const, text: String((value as { text?: string }).text ?? '') }],
+    },
+    async execute(args: unknown, exec: ToolRunContext) {
+      const parsed = (args ?? {}) as { queries?: unknown; query?: unknown; k?: unknown };
+      const queries = Array.isArray(parsed.queries)
+        ? parsed.queries.map((q) => String(q))
+        : (typeof parsed.query === 'string' ? [parsed.query] : []);
+      if (queries.length === 0) return { text: '需要至少一个查询词（queries 或 query）。' };
+      const sid = sessionIdOf(exec);
+      let hits: HistoryHit[] = [];
+      try {
+        hits = searchHistory(queries, Number(parsed.k ?? 5), sid);
+      } catch (error) {
+        return { text: '历史检索失败：' + (error instanceof Error ? error.message : String(error)) };
+      }
+      if (hits.length === 0) return { text: '历史索引里没有命中。可以换近义词再试，或用 memory_history_read 按 seq 读取。' };
+      const lines = hits.map((h, i) =>
+        (i + 1) + '. [' + h.kind + '] seq=' + h.seq + ' session=' + h.session + '\n   ' + h.snippet);
+      return { text: lines.join('\n') + '\n\n（用 memory_history_read(seq, session) 读回原文）' };
+    },
+  };
+}
+
+/** 读历史原文（memory_history_read）：按 seq（可带 session）经 span_ref 定位。 */
+function historyReadTool(): ToolDefinition {
+  return {
+    name: 'memory_history_read',
+    description: '按 seq 读回历史对话索引里的原文片段（由 memory_history 返回的 seq / session）。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['seq'],
+      properties: {
+        seq: { type: 'number', description: 'memory_history 返回的 seq' },
+        session: { type: 'string', description: '可选：memory_history 返回的 session' },
+        from: { type: 'number', description: '可选：起始字符偏移' },
+        to: { type: 'number', description: '可选：结束字符偏移' },
+        maxChars: { type: 'number', description: '可选：最多返回多少字符，默认 2000，上限 8000' },
+      },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+      render: (_args, value) => [{ type: 'text' as const, text: String((value as { text?: string }).text ?? '') }],
+    },
+    async execute(args: unknown) {
+      const parsed = (args ?? {}) as { seq?: unknown; session?: unknown; from?: unknown; to?: unknown; maxChars?: unknown };
+      try {
+        const res = readHistory({
+          session: typeof parsed.session === 'string' ? parsed.session : undefined,
+          seq: Number(parsed.seq),
+          from: Number(parsed.from ?? 0),
+          to: parsed.to === undefined ? undefined : Number(parsed.to),
+          maxChars: Number(parsed.maxChars ?? 2000),
+        });
+        if (!res.ok) return { text: res.error ?? '读取失败' };
+        return { text: res.text };
+      } catch (error) {
+        return { text: '读取历史原文失败：' + (error instanceof Error ? error.message : String(error)) };
+      }
+    },
+  };
+}
+
 export function registerMemoryTools(
   register: (t: ToolDefinition) => void,
   dir = '.dsh-meow',
@@ -1255,4 +1343,6 @@ export function registerMemoryTools(
   register(updateTool(dir, opts.privacy === true))
   register(projectTool(dir))
   register(homeTool())
+  register(historySearchTool())
+  register(historyReadTool())
 }

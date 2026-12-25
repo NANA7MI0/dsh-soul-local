@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.38.0 (2026-12-26)
+
+### 新增：整合 dsh-soul 的会话历史索引与检索（dsh-meow-memory-local）
+
+- 新模块 `src/scope.ts`：从 dsh-soul 移植 `gitContext` / `normalizePath`，scope = `project:<sha256(主检出路径)>`（子目录、worktree、软链统一，无 cwd 退 `session:<id>`）。
+- 新模块 `src/history.ts`：会话历史索引库 `~/.dsh-meow/history.db`（`span` / `span_ref` / `span_meta` / `span_fts`，与 dsh-soul 旧库同名同列）；`session/event` 增量摄取（user/message、assistant/message、tool/result、tool/ptc-dispatch、plugin:translator/*、system/message、command/done），hash 去重 + `span_ref` 位置映射，跳过 `runtime-context` 快照与 subagent 会话，span 与 FTS 同事务写入，FTS 文本用逐字切分 `segment(text)`。
+- 新工具 `memory_history`（多个近义词 query 逐个搜、合并去重，返回 scope / session / seq / kind / 摘要）与 `memory_history_read`（按 seq/session 读回原文，默认 2000 字符，上限 8000）。
+- `scripts/migrate-soul-history.mjs`：从 `~/.dsh/dsh-soul/web/evolve.sqlite` 迁移 `span` / `span_ref` / `span_meta`（幂等，实测 57,126 条 span / 60,858 ref / 117 meta / 118,339,751 字节）。
+- 本仓库为本地 fork：`NANA7MI0/dsh-meow-memory-local`（基于上游 v0.37.0）。
+
 ## v0.37.0 (2026-12-20)
 
 ### 新增：外部记忆库的信任入口迁到工作区行「…」菜单（#64）

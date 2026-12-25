@@ -5,6 +5,9 @@
 
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）打造的跨会话记忆插件。
 
+> **本仓库来源**：本仓库是 [`NANA7MI0/dsh-meow-memory-local`](https://github.com/NANA7MI0/dsh-meow-memory-local)，基于 [`Phant0Meow/dsh-meow-memory`](https://github.com/Phant0Meow/dsh-meow-memory) **v0.37.0**（MIT，原 `LICENSE` 与版权声明保留）修改而来。
+> **本仓库的改动——整合 dsh-soul 到 meow-memory**：把 dsh-soul 的会话历史索引与检索并入 meow-memory（`src/history.ts`、`src/scope.ts`）；索引库放在 `~/.dsh-meow/history.db`（`span` / `span_ref` / `span_meta` / `span_fts`）；新增工具 `memory_history`（多词合并检索旧对话原文）与 `memory_history_read`（按 seq 读回原文）；`scripts/migrate-soul-history.mjs` 可幂等迁移 dsh-soul 的 span 索引（实测 57,126 条）；`session/event` 增量摄取新会话。详见 [CHANGELOG.md](CHANGELOG.md)。
+
 当前版本与 dsh 兼容范围见 [CHANGELOG.md](CHANGELOG.md)
 
 ## ✨ 功能特性
@@ -27,7 +30,7 @@
 ### 一键安装（推荐）
 
 ```sh
-dsh plugin --profile web add github:Phant0Meow/dsh-meow-memory
+dsh plugin --profile web add github:NANA7MI0/dsh-meow-memory-local
 ```
 
 一条命令装完即生效：安装时自动编译（包内含 `prepare` 脚本），自动挂载，重启 `dsh web` 后新会话自动加载插件。
