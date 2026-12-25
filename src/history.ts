@@ -23,6 +23,17 @@ export const segment = (text: unknown): string => String(text ?? '')
   .replace(/\s+/g, ' ')
   .trim()
 
+/** 凭据脱敏（照 dsh-soul src/util.js 的 redact denylist）：写入 span 的文本先过一遍。 */
+export function redactHistoryText(text: unknown): string {
+  return String(text ?? '')
+    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED KEY]')
+    .replace(/\b(?:sk-|gh[pousr]_|xox[baprs]-|AKIA)[A-Za-z0-9_\-]{12,}/g, '[REDACTED TOKEN]')
+    .replace(/((?:api[_-]?key|access[_-]?token|password|passwd|secret|sessdata|authorization|cookie)\s*[=:]\s*)([^\r\n]+)/gi, '$1[REDACTED]')
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]')
+    .replace(/((?:【(?:会话令牌|访问令牌|会话密钥|密码|密钥)】|(?:会话令牌|访问令牌|会话密钥|密码|密钥)\s*[:：=])\s*)[^\r\n]+/g, '$1[REDACTED]')
+    .replace(/(https?:\/\/)[^\s/@:]+:[^\s/@]+@/g, '$1[REDACTED]@')
+}
+
 /** 会话事件 → 可读文本（照抄 soul src/session-search.js 的 textOfEvent）。 */
 export function textOfEvent(event: unknown): string {
   const e = event as { data?: { message?: { content?: unknown }; content?: unknown; text?: unknown } } | null
@@ -116,19 +127,39 @@ export function closeHistoryDb(): void {
   dbPath = ''
 }
 
+/** 每个 scope 的 span 保留上限（照 soul store.js 的 MAX_SPANS_PER_SCOPE=60000），超出按 span_ref.id 剪最旧。 */
+export const MAX_SPANS_PER_SCOPE = 60000
+let pruneTick = 0
+
+/** 剪枝：先删最旧的 span_ref，再回收没有 span_ref 引用的 span 与 span_fts（照 soul pruneSpans）。 */
+export function pruneSpans(d: DatabaseSync, scope: string, limit = MAX_SPANS_PER_SCOPE): number {
+  const n = Number((d.prepare('SELECT COUNT(*) AS n FROM span_ref WHERE scope=?').get(scope) as { n?: number } | undefined)?.n ?? 0)
+  if (n <= limit) return 0
+  const cutoff = (d.prepare('SELECT id FROM span_ref WHERE scope=? ORDER BY id DESC LIMIT 1 OFFSET ?').get(scope, limit) as { id?: number } | undefined)?.id
+  if (cutoff === undefined) return 0
+  const removed = Number(d.prepare('DELETE FROM span_ref WHERE scope=? AND id<=?').run(scope, cutoff).changes ?? 0)
+  d.prepare('DELETE FROM span_fts WHERE rowid IN (SELECT id FROM span WHERE scope=? AND id NOT IN (SELECT span_id FROM span_ref WHERE scope=?))').run(scope, scope)
+  d.prepare('DELETE FROM span WHERE scope=? AND id NOT IN (SELECT span_id FROM span_ref WHERE scope=?)').run(scope, scope)
+  return removed
+}
+
 /** 一次事件摄取：span（按 scope+hash 去重）+ span_ref（位置映射）+ span_ft + span_meta 水位，同一事务。 */
-export function ingestHistory(session: { id?: string; header?: { cwd?: string; origin?: string } }, event: { type?: string; seq?: number; data?: { source?: { kind?: string }; message?: { source?: { kind?: string } } } }): void {
+export function ingestHistory(session: { id?: string; header?: { cwd?: string; origin?: string } }, event: { type?: string; seq?: number; data?: { source?: { kind?: string; plugin?: string }; message?: { source?: { kind?: string; plugin?: string } } } }): void {
   const t = event?.type ?? ''
   if (!HISTORY_KINDS.has(t)) return
   const sid = typeof session?.id === 'string' && session.id.length > 0 ? session.id : ''
   if (!sid) return
   if (session?.header?.origin === 'subagent') return
   if (t === 'user/message') {
-    const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
-    // 记忆快照/运行时上下文不是对话内容：索引它会让人搜到自己生成的卡片（soul 同款过滤）。
+    const src = event?.data?.source ?? event?.data?.message?.source
+    const kind = src?.kind
+    // 运行时上下文与 meow 自己的注入（首轮快照 / 关键词命中 / 反思 / 通知）不是对话内容：
+    // 索引它会让人在历史里搜到自己生成的卡片（soul 只过滤 runtime-context，meow 还要过滤自己的 source）。
     if (kind === 'runtime-context') return
+    if (kind === 'plugin:meow-memory') return
+    if (kind === 'plugin' && src?.plugin === 'meow-memory') return
   }
-  const text = textOfEvent(event).trim()
+  const text = redactHistoryText(textOfEvent(event)).trim()
   if (!text) return
   const seq = typeof event?.seq === 'number' && Number.isFinite(event.seq) ? event.seq : null
   if (seq === null) return
@@ -156,6 +187,9 @@ export function ingestHistory(session: { id?: string; header?: { cwd?: string; o
     )
     d.prepare(`INSERT INTO span_meta(scope, session, watermark) VALUES (?,?,?)
       ON CONFLICT(scope, session) DO UPDATE SET watermark = MAX(watermark, excluded.watermark)`).run(scope, sid, seq)
+    // 每 200 次写入做一次容量剪枝（按 COUNT 判断，未超限直接返回），避免每事件全表计数。
+    pruneTick += 1
+    if (pruneTick >= 200) { pruneTick = 0; pruneSpans(d, scope) }
     d.exec('COMMIT')
   } catch (error) {
     try { d.exec('ROLLBACK') } catch { /* ignore */ }
@@ -259,10 +293,13 @@ export function readHistory(args: { session?: string; seq: number; from?: number
   const d = getHistoryDb()
   let row: { text: string; session: string; seq: number; kind: string } | undefined
   if (typeof args?.session === 'string' && args.session.length > 0) {
+    // 明确给了 session 就必须命中这一条：命中不到不能悄悄拿别的会话同 seq 的文本冒充原文。
     row = d.prepare(`SELECT s.text, r.session, r.seq, r.kind FROM span_ref r JOIN span s ON s.id = r.span_id
       WHERE r.session = ? AND r.seq = ? LIMIT 1`).get(args.session, seq) as typeof row
-  }
-  if (row === undefined) {
+    if (row === undefined) {
+      return { ok: false, text: '', error: `没找到 session=${args.session} seq=${seq} 的历史片段（session 与 seq 请成对使用 memory_history 返回的值）` }
+    }
+  } else {
     row = d.prepare(`SELECT s.text, r.session, r.seq, r.kind FROM span_ref r JOIN span s ON s.id = r.span_id
       WHERE r.seq = ? ORDER BY r.id DESC LIMIT 1`).get(seq) as typeof row
   }

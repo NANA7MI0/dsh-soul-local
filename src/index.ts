@@ -2761,7 +2761,7 @@ export { PLUGIN_SOURCE, REFLECT_MARKER, isMeowTaskMessage }
 export { parseModelSpec, REFLECT_DELEGATE_MARKER, REFLECT_DONE_DELEGATE_MARKER, DREAM_DELEGATE_MARKER } from './delegate.js'
 export { collectDreamStates, collectMemoryScopes, invalidateDreamSnapshot, invalidateScopeSnapshot, headerOf, DreamStateBroadcast, type PersistedSessionLike } from './dream-signal.js'
 export { MemoryDb, memoryDbPath, getDb, closeAllDbs, backupMemoryDb, DB_IDLE_TTL_MS, sweepIdleDbs, withTempDb, openDbCount, LEVELS, newId, PROJECT_SUBCATEGORIES, projectList, projectCovers, projectLabel, relativeTime, isGlobalProject, isGlobalScope, globalProjectMarker, GLOBAL_PROJECT_CANON, GLOBAL_PROJECT_CANON_EN } from './db.js'
-export { historyDbPath, ingestHistory, searchHistory, readHistory, historyStats, segment, getHistoryDb, closeHistoryDb, openHistoryDb, HISTORY_KINDS } from './history.js'
+export { historyDbPath, ingestHistory, searchHistory, readHistory, historyStats, segment, getHistoryDb, closeHistoryDb, openHistoryDb, HISTORY_KINDS, pruneSpans, MAX_SPANS_PER_SCOPE, redactHistoryText } from './history.js'
 export { gitContext, projectScope } from './scope.js'
 export { migrateLegacy } from './migrate.js'
 export { buildHitInjection, buildInjection, buildReinjection, buildProjectSectionText, readSeen, markSearched, markAccessed, readInjected, markInjected, markProjectQueried, readProjectQueried, markWritten, readWritten, markReinjectPending, clearReinjectPending, isReinjectPending, MAX_REINJECT_PROJECTS, MAX_REINJECT_WRITTEN, sessionsFile, getCurrentProject, setCurrentProject, releaseSeen } from './inject.js'

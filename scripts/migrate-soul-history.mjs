@@ -1,27 +1,49 @@
 #!/usr/bin/env node
 // 一次性迁移：把 dsh-soul 的 span 索引（span / span_ref / span_meta）搬进 meow-memory 的 history.db。
 // 幂等：可重复执行；已存在的 (scope, hash) 不再重复写 span；span_ref / span_meta 用 upsert。
-// 用法：node scripts/migrate-soul-history.mjs [--verify]   （--verify 只对账不写）
+// 用法：node scripts/migrate-soul-history.mjs [--verify] [--home <目录>]   （--verify 只对账不写；--home 指定 meow 全局目录）
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 
 const CJK = /[\u3400-\u9FFF\uF900-\uFAFF]/g
 const segment = (text) => String(text ?? '').replace(CJK, (ch) => ` ${ch} `).replace(/\s+/g, ' ').trim()
 
+// 目录解析链与 meow-memory 的 src/home-dir.ts 对齐：
+// 显式 --home 参数 > MEOW_MEMORY_HOME 环境变量 > 稳定位置指针 > 平台默认（~/.dsh-meow）。
+// 主程序还有「设置页 homeDir 配置」一层（存在 profile 配置里），脚本读不到时用 --home 显式指。
+function dshHomeDir() {
+  return process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
+}
+
+/** 合法目标：绝对路径、不是盘根、不是用户主目录本身。非法返回 null。 */
+function sanitizeHome(value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  if (!/^(?:[a-zA-Z]:[\\/]|\/|\\\\)/.test(value.trim())) return null
+  const r = resolve(value.trim())
+  if (r === dirname(r) || r === resolve(homedir())) return null
+  return r
+}
+
 function meowHome() {
-  const env = process.env.MEOW_MEMORY_HOME?.trim()
-  if (env) return env
-  const dshHome = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
+  const fromArg = process.argv.indexOf('--home')
+  if (fromArg >= 0) {
+    const explicit = sanitizeHome(process.argv[fromArg + 1] ?? '')
+    if (explicit) return explicit
+    console.error('--home 给了非法路径，忽略，回落到环境变量/指针/默认')
+  }
+  const envHome = sanitizeHome(process.env.MEOW_MEMORY_HOME ?? '')
+  if (envHome) return envHome
   try {
-    const ptr = JSON.parse(readFileSync(join(dshHome, 'storages', 'meow-memory-home.json'), 'utf8'))
-    if (typeof ptr?.homeDir === 'string' && ptr.homeDir.trim()) return ptr.homeDir.trim()
+    const ptr = JSON.parse(readFileSync(join(dshHomeDir(), 'storages', 'meow-memory-home.json'), 'utf8'))
+    const pointer = sanitizeHome(typeof ptr?.homeDir === 'string' ? ptr.homeDir : '')
+    if (pointer && existsSync(pointer)) return pointer
   } catch { /* no pointer */ }
   return join(homedir(), '.dsh-meow')
 }
 
-const SOUL_DB = process.env.SOUL_DB?.trim() || join(homedir(), '.dsh', 'dsh-soul', 'web', 'evolve.sqlite')
+const SOUL_DB = process.env.SOUL_DB?.trim() || join(dshHomeDir(), 'dsh-soul', 'web', 'evolve.sqlite')
 const HISTORY_DB = join(meowHome(), 'history.db')
 const verifyOnly = process.argv.includes('--verify')
 
