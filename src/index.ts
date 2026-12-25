@@ -26,7 +26,7 @@ import z from '@deepseek-ai/schemastery'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { backupMemoryDb, closeAllDbs, DB_IDLE_TTL_MS, getDb, memoryDbPath, sweepIdleDbs, withTempDb } from './db.js'
+import { backupMemoryDb, closeAllDbs, DB_IDLE_TTL_MS, getDb, LEVELS, memoryDbPath, sweepIdleDbs, withTempDb } from './db.js'
 import { parseModelSpec, REFLECT_DELEGATE_MARKER, REFLECT_DONE_DELEGATE_MARKER, DREAM_DELEGATE_MARKER, type AgentOptionsSpec } from './delegate.js'
 import { CONFIG_DEFAULTS } from './defaults.js'
 import { activeHomeDir, homeDirPresets, resolveHomeDir, switchHomeDir } from './home-dir.js'
@@ -239,6 +239,8 @@ const config = z.object({
    *  （如「拍板」「测试」这类高频但无检索意义的词）。仅作用于命中注入链路，
    *  memory_search/find_similar 检索不受影响。 */
   hitStopwords: z.array(z.string().min(1)).max(200).default([]),
+  /** 停用的记忆层（七层名，如 ['rules']）：停用层不参与自动注入（首轮快照、项目全景、关键词命中、压缩重注入），也不进 memory_search 默认范围与 memory_find_similar 候选；显式 level 检索仍可查，数据保留。 */
+  disabledLayers: z.array(z.string()).default([]),
   /** 导引标题截断长度。 */
   titleMax: z.number().min(10).max(200).default(40),
   /** 首轮画像条数上限（soul+user 合并池按 importance 降序、同重要性按更新时间新→旧
@@ -473,6 +475,8 @@ interface ResolvedConfig {
   hitTopK: number
   /** #122：命中链路停用词扩展（领域流程词）。注入期消费（buildHitInjection）。 */
   hitStopwords: string[]
+  /** 停用的记忆层（合法层名，已过滤）：停用层不进自动注入。 */
+  disabledLayers: string[]
   titleMax: number
   /** 首轮画像条数上限（soul+user 合并池截 top N；0=全量）。注入期消费（首轮+重注入）。 */
   profileMax: number
@@ -505,6 +509,10 @@ function resolveConfig(config: unknown): ResolvedConfig {
     homeDir: typeof c.homeDir === 'string' ? c.homeDir : undefined,
     hitTopK: c.hitTopK ?? 2,
     hitStopwords: c.hitStopwords ?? [],
+    // 手编 settings.yaml 兜底：非数组按空、非字符串/非法层名的项丢弃。
+    disabledLayers: Array.isArray(c.disabledLayers)
+      ? c.disabledLayers.filter((x): x is string => typeof x === 'string' && (LEVELS as readonly string[]).includes(x))
+      : [],
     titleMax: c.titleMax ?? 40,
     // 手编 settings.yaml 不经 zod/设置页校验——这里兜底防御（非有限数字/负数回落全量）。
     profileMax: typeof c.profileMax === 'number' && Number.isFinite(c.profileMax)
@@ -837,7 +845,7 @@ const SETTINGS_SOURCE_WAIT_MS = 250
 // 注册期消费的字段（projectDir/homeDir/enabled/delegate.modelSpec + setPromptLang 的
 // 启动调用）保持冻结：热改需要 dispose+重入，设置页按「需重载」语义对待（#26 同口径）。
 
-const LIVE_CONFIG_KEYS = ['hitTopK', 'hitStopwords', 'titleMax', 'reflect', 'reinject', 'reflectTurns', 'autoMigrate', 'promptLang', 'disabledWorkspaces'] as const
+const LIVE_CONFIG_KEYS = ['hitTopK', 'hitStopwords', 'disabledLayers', 'titleMax', 'reflect', 'reinject', 'reflectTurns', 'autoMigrate', 'promptLang', 'disabledWorkspaces'] as const
 const LIVE_DREAM_KEYS = ['enabled', 'idleMinutes', 'suppressWindows', 'suppressLeadMinutes', 'checkMinutes', 'timeZone', 'rulesReviewDays'] as const
 
 /** 工作区是否在停用名单（归一后精确匹配）。导出供测试直调。 */
@@ -1389,7 +1397,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
   registerMemoryTools((t) => {
     const dispose = registerTool(t)
     if (typeof dispose === 'function') toolDisposers.push(dispose)
-  }, resolved.projectDir, { privacy: resolved.privacy.enabled })
+  }, resolved.projectDir, { privacy: resolved.privacy.enabled, disabledLayers: () => resolved.disabledLayers })
   // 会话列表"已 dream"小月牙信号（用户拍板 2026-08-19）：dream 开始推 dreaming、
   // 完成推 dreamed、有新活动推 active。
   // #139：广播时顺手失效该会话所在工作区的状态快照（否则下一轮 GUI 轮询可能拿
@@ -1826,6 +1834,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
         hitTopK: resolved.hitTopK,
         titleMax: resolved.titleMax,
         profileMax: resolved.profileMax,
+        disabledLayers: resolved.disabledLayers,
       }, resolved.projectDir)
       clearReinjectPending(ws, sid, resolved.projectDir)
       if (reinj !== null) {
@@ -1867,6 +1876,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
             hitTopK: resolved.hitTopK,
             titleMax: resolved.titleMax,
             profileMax: resolved.profileMax,
+            disabledLayers: resolved.disabledLayers,
           }, resolved.projectDir)
           if (injected) {
             const rewritten = [...decision.messages]
@@ -1932,6 +1942,7 @@ async function applyInner(ctx: Context, config: unknown): Promise<void> {
           hitTopK: resolved.hitTopK,
           hitStopwords: resolved.hitStopwords,
           titleMax: resolved.titleMax,
+          disabledLayers: resolved.disabledLayers,
         }, resolved.projectDir)
         try {
           appendFileSync(join(ws, resolved.projectDir, 'dream-debug.log'), `[${new Date().toISOString()}] hit-chain pid=${process.pid} sid=${shortSessionId(sid)} textLen=${text.length} hit=${hit === null ? 'null' : 'yes'}\n`)

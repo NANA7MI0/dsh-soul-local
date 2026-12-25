@@ -84,12 +84,13 @@ dsh plugin --profile web add github:coutogilson/dsh-meow-memory
     projectDir: '.dsh-meow' # 记忆目录（相对工作区）
     promptLang: 'zh'       # ⚠️ 首次使用建议显式配置（见下方说明）
     hitTopK: 2             # 每条用户消息关键词命中的条目数上限
+    disabledLayers: []     # 停用的记忆层（如 ['rules']）：不参与自动注入与默认检索
     dream:
       enabled: true
       idleMinutes: 180     # 窗口空闲 ≥180 分钟（3 小时）允许 dream
 ```
 
-**完整字段、类型与默认值见 [docs/配置参考.md](docs/配置参考.md)**，含 `titleMax` / `autoMigrate` / `homeDir` / `disabledWorkspaces` / `backup` / `delegate` 等全部配置项。
+**完整字段、类型与默认值见 [docs/配置参考.md](docs/配置参考.md)**，含 `titleMax` / `autoMigrate` / `homeDir` / `disabledWorkspaces` / `disabledLayers` / `backup` / `delegate` 等全部配置项。
 
 > ⚠️ **`promptLang` 首次使用建议显式配置。** 它决定注入/反思/dream 文案与工具描述的语言，同时影响模型写记忆条目用的语言——关键词按条目语言提取。内置 `zh` / `en` / `pt-br` 三套语言包。配置值就是 `src/prompts/` 的子目录名，**逐字匹配**：填一个不存在的名字（例如 `pt`）不会报错，而是静默落回中文包。详见 [docs/配置参考.md](docs/配置参考.md)。
 

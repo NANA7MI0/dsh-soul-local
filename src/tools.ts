@@ -595,7 +595,7 @@ function rememberTool(dir: string, privacy: boolean): ToolDefinition {
   }
 }
 
-function searchTool(dir: string): ToolDefinition {
+function searchTool(dir: string, getDisabledLayers?: () => readonly string[]): ToolDefinition {
   return {
     name: 'memory_search',
     description: T('memory_search.description'),
@@ -706,9 +706,11 @@ function searchTool(dir: string): ToolDefinition {
       const cmRaw = coerceNumber(parsed.content_max)
       const contentMax = cmRaw !== undefined ? Math.max(0, Math.min(5000, Math.round(cmRaw))) : 300
 
+      const disabled = getDisabledLayers?.() ?? []
+      const defaultLevels = (['fact', 'lesson', 'topic', 'rules'] as Level[]).filter((lv) => !disabled.includes(lv))
       const levels: Level[] = typeof parsed.level === 'string' && parsed.level.trim()
         ? parsed.level.split(',').map((s) => s.trim()).filter((s): s is Level => (LEVELS as readonly string[]).includes(s))
-        : (['fact', 'lesson', 'topic', 'rules'] as Level[])
+        : defaultLevels
       const rows = levels.flatMap((lv) => {
         // 'all' = 不过滤 → 全量直出（#68：listSearchable 只出 active+todo-stale，
         // archived 在 db 层就被滤掉，"all" 名不符实）。单一非默认 status → db 层过滤；
@@ -753,8 +755,9 @@ function searchTool(dir: string): ToolDefinition {
       // 零命中 + 未显式传 level（#79 顺带）：默认范围不含 soul/user（它们每会话首轮
       // 全量注入、不参与关键词检索）——现场极易误判成"库是空的"，补一句排查指引。
       const explicitLevels = typeof parsed.level === 'string' && parsed.level.trim().length > 0
+      const defaultScopeText = defaultLevels.length > 0 ? defaultLevels.join('/') : '（空，默认层都被停用）'
       const note = hits.length === 0 && !explicitLevels
-        ? `${BASE_NOTE}本次零命中：默认检索范围是 fact/lesson/topic/rules，soul 与 user 层不参与关键词检索（要查它们请显式传 level，如 {"level":"soul,user"}）；若记忆库刚启用，也可能确实还没有可检索的记忆。`
+        ? `${BASE_NOTE}本次零命中：默认检索范围是 ${defaultScopeText}，soul 与 user 层不参与关键词检索（要查它们请显式传 level，如 {"level":"soul,user"}）；若记忆库刚启用，也可能确实还没有可检索的记忆。`
         : BASE_NOTE
       return {
         note,
@@ -793,7 +796,7 @@ function searchTool(dir: string): ToolDefinition {
   }
 }
 
-function findSimilarTool(dir: string): ToolDefinition {
+function findSimilarTool(dir: string, getDisabledLayers?: () => readonly string[]): ToolDefinition {
   return {
     name: 'memory_find_similar',
     description: T('memory_find_similar.description'),
@@ -861,7 +864,8 @@ function findSimilarTool(dir: string): ToolDefinition {
       const cmRaw = coerceNumber(parsed.content_max)
       const contentMax = cmRaw !== undefined ? Math.max(0, Math.min(5000, Math.round(cmRaw))) : 200
 
-      const rows = LEVELS.flatMap((lv) => (lv === 'soul' || lv === 'user' ? [] : db.listSearchable(lv)))
+      const disabled = getDisabledLayers?.() ?? []
+      const rows = LEVELS.flatMap((lv) => (lv === 'soul' || lv === 'user' || disabled.includes(lv) ? [] : db.listSearchable(lv)))
       const candidates = rows.filter((r) => r.id !== found.row.id && !seen.has(r.id) && r.source_session !== sessionId)
       const docs = candidates.map((r) => ({
         id: r.id,
@@ -1132,7 +1136,7 @@ function updateTool(dir: string, privacy: boolean): ToolDefinition {
  * - 组内按记忆时间戳旧→新；只拼 content 纯文本，不写复杂格式。
  * 段落构造与压缩重注入共用 buildProjectSectionText（v0.21.0，inject.ts）。
  */
-function projectTool(dir: string): ToolDefinition {
+function projectTool(dir: string, getDisabledLayers?: () => readonly string[]): ToolDefinition {
   return {
     name: 'memory_project',
     description: T('memory_project.description'),
@@ -1174,7 +1178,7 @@ function projectTool(dir: string): ToolDefinition {
       // 按此清单重注入项目全景。全局标记不记（markProjectQueried 内部过滤，全局层走快照）；
       // 多项目参数按逗号拆开逐个记（重注入按单项目段落拼装）。
       markProjectQueried(workspace, sessionId ?? 'unknown', project, dir)
-      const text = buildProjectSectionText(db, workspace, project, dir)
+      const text = buildProjectSectionText(db, workspace, project, dir, getDisabledLayers?.() ?? [])
       if (text === null) {
         return { project, text: L('project.empty', { name: project }) }
       }
@@ -1333,15 +1337,15 @@ function historyReadTool(): ToolDefinition {
 export function registerMemoryTools(
   register: (t: ToolDefinition) => void,
   dir = '.dsh-meow',
-  opts: { privacy?: boolean } = {},
+  opts: { privacy?: boolean; disabledLayers?: () => readonly string[] } = {},
 ): void {
   // 门控判定器经 setMemoryToolGate 注入（apply 期设置；工具工厂签名保持不变）。
   register(rememberTool(dir, opts.privacy === true))
-  register(searchTool(dir))
-  register(findSimilarTool(dir))
+  register(searchTool(dir, opts.disabledLayers))
+  register(findSimilarTool(dir, opts.disabledLayers))
   register(readTool(dir))
   register(updateTool(dir, opts.privacy === true))
-  register(projectTool(dir))
+  register(projectTool(dir, opts.disabledLayers))
   register(homeTool())
   register(historySearchTool())
   register(historyReadTool())

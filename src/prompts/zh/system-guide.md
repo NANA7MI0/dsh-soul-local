@@ -59,7 +59,7 @@
 - query 必填：传关键词/句子（如 "记忆插件 部署"），不要空查。
 - 返回检索元数据视图，不含原文；你可以根据关键词判断那条记忆是否与你需要的信息有关。需要某条记忆的全文用 memory_read。
 - 默认 top 10 = 前 5 条按相关度取（不排除任何记忆，包括已注入/已检索/本 session 建立的）+ 后 5 条绕开已注入/已检索的记忆补齐。
-- 默认搜 fact/lesson/topic/rules；
+- 默认搜 fact/lesson/topic/rules（被配置停用的层除外，显式传 level 仍可查）；
 - 支持选择性搜索某个 level/project/status（可多选，逗号分割）。
 - 已归档/已完结的条目默认搜不到：要翻旧账、查历史结论或恢复某条时，传 status:'all'（或 status:'archived'）；恢复用 memory_update 把 status 改回 active。
 - 支持按时间检索，如 days: 30 = 只搜最近 30 天创建的。

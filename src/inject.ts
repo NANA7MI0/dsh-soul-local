@@ -25,9 +25,16 @@ export interface InjectOptions {
   profileMax: number
   /** #122：命中链路停用词扩展（内置中文功能词表拦不住的领域流程词，如「拍板」「测试」）。 */
   hitStopwords?: string[]
+  /** 停用的记忆层（如 ['rules']）：停用层不参与自动注入（首轮快照、项目全景、关键词命中、压缩重注入）；显式检索仍可查。 */
+  disabledLayers?: string[]
 }
 
-const DEFAULT_OPTS: InjectOptions = { hitTopK: 2, titleMax: 40, profileMax: 0 }
+const DEFAULT_OPTS: InjectOptions = { hitTopK: 2, titleMax: 40, profileMax: 0, disabledLayers: [] }
+
+/** 该层是否被 disabledLayers 停用（停用层不进自动注入）。 */
+function layerDisabled(o: InjectOptions, layer: string): boolean {
+  return Array.isArray(o.disabledLayers) && o.disabledLayers.includes(layer)
+}
 
 export function sessionsFile(workspace: string, sessionId: string, dir = '.dsh-meow'): string {
   // 会话 id 可能含 Windows 文件名非法字符（#56：飞书桥 lark-link:dm:…:0 的冒号）——
@@ -299,7 +306,9 @@ function buildInjectionBody(
   // 且 importance≥2」的——少而精的命令式准则。
   // 2026-09-19 口径修复（用户拍板）：此前只认 project === null，而文档（tools.md /
   // system-guide.md / dream-atomic.md）教模型写"全局"——按文档写的准则反而永不注入。
-  const globalRules = db.list('rules', { status: 'active' }).filter((r) => isGlobalScope(r.project) && r.importance >= 2)
+  const globalRules = layerDisabled(o, 'rules')
+    ? []
+    : db.list('rules', { status: 'active' }).filter((r) => isGlobalScope(r.project) && r.importance >= 2)
   pushEntries(lbl('inject.rules'), globalRules)
 
   // 记忆导引：说明 + 项目列表（正文/标题一律自取，不列）。
@@ -376,7 +385,7 @@ function fmtProjectRow(r: MemoryRow): string {
  * @returns null = 项目无任何可注入段落（active 条目与已完成 todo 皆空）。
  */
 /** 内部构造：段落文本 + 段内出现过的全部条目 id（压缩重注入第三块按此去重，防同块重复展示）。 */
-function buildProjectSection(db: MemoryDb, workspace: string, project: string, dir: string): { text: string; ids: string[] } | null {
+function buildProjectSection(db: MemoryDb, workspace: string, project: string, dir: string, disabledLayers: readonly string[] = []): { text: string; ids: string[] } | null {
   // 项目视图按名单语义匹配（#61）：project 字段写多项目名（'dsh,femo'）的条目，
   // 在任一名单项目的视图都该可见——SQL 精确等值会把两边都漏掉。全局标记/未标记
   // projectList 为空、不命中任何具体项目名，保持「全局内容走快照层」的原语义。
@@ -403,9 +412,11 @@ function buildProjectSection(db: MemoryDb, workspace: string, project: string, d
   }
   const sections: string[] = []
   // 项目设计原则（rules，project 特定）：放最前——规则优先于事实。
-  const projectRules = sortByUpdatedAt(
-    db.list('rules').filter((r) => projectList(r.project).includes(project) && r.status === 'active'),
-  )
+  const projectRules = disabledLayers.includes('rules')
+    ? []
+    : sortByUpdatedAt(
+        db.list('rules').filter((r) => projectList(r.project).includes(project) && r.status === 'active'),
+      )
   if (projectRules.length > 0) {
     sections.push(`${lbl('inject.rules')}\n${render(projectRules)}`)
   }
@@ -453,8 +464,8 @@ function buildProjectSection(db: MemoryDb, workspace: string, project: string, d
 }
 
 /** 段落文本视图（memory_project 工具用）：只要文本。 */
-export function buildProjectSectionText(db: MemoryDb, workspace: string, project: string, dir = '.dsh-meow'): string | null {
-  return buildProjectSection(db, workspace, project, dir)?.text ?? null
+export function buildProjectSectionText(db: MemoryDb, workspace: string, project: string, dir = '.dsh-meow', disabledLayers: readonly string[] = []): string | null {
+  return buildProjectSection(db, workspace, project, dir, disabledLayers)?.text ?? null
 }
 
 /**
@@ -472,6 +483,7 @@ function buildWrittenSection(
   sessionId: string,
   dir: string,
   exclude: ReadonlySet<string>,
+  disabledLayers: readonly string[] = [],
 ): { text: string; ids: string[] } | null {
   const ordered: string[] = [...readWritten(workspace, sessionId, dir)]
   for (const { id } of db.idsBySession(sessionId)) {
@@ -482,6 +494,7 @@ function buildWrittenSection(
     if (exclude.has(id)) continue
     const found = db.findById(id)
     if (!found || found.row.status !== 'active') continue
+    if (disabledLayers.includes(found.row.level)) continue
     rows.push(found.row)
   }
   const kept = rows.slice(-MAX_REINJECT_WRITTEN)
@@ -522,14 +535,14 @@ export function buildReinjection(
   const projectTexts: string[] = []
   const projectIds = new Set<string>()
   for (const project of projects) {
-    const built = buildProjectSection(db, workspace, project, dir)
+    const built = buildProjectSection(db, workspace, project, dir, o.disabledLayers ?? [])
     if (built !== null) {
       projectTexts.push(built.text)
       for (const id of built.ids) projectIds.add(id)
     }
   }
   // 第三块：本会话写过的记忆（排除快照与项目全景已展示的 id，防同块重复）。
-  const written = buildWrittenSection(db, workspace, sessionId, dir, new Set([...(snapshot?.injectedIds ?? []), ...projectIds]))
+  const written = buildWrittenSection(db, workspace, sessionId, dir, new Set([...(snapshot?.injectedIds ?? []), ...projectIds]), o.disabledLayers ?? [])
   if (snapshot === null && projectTexts.length === 0 && written === null) return null
   const lines: string[] = []
   if (snapshot !== null) {
@@ -574,7 +587,7 @@ function hitQuery(
   const hitRows = [
     ...db.list('fact', { status: 'active' }),
     ...db.list('lesson', { status: 'active' }),
-    ...db.list('rules', { status: 'active' }),
+    ...(layerDisabled(o, 'rules') ? [] : db.list('rules', { status: 'active' })),
     ...db.list('topic', { status: 'active' }),
   ].filter((r) =>
     (isGlobalScope(r.project) || (currentProject !== null && projectCovers(r.project, currentProject)))
