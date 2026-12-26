@@ -163,7 +163,8 @@ function match(tag: string): UiLocale | null {
 
 /** 浏览器语言（navigator.languages → navigator.language）里第一个支持的语言。 */
 function browserLocale(): UiLocale | null {
-  if (typeof navigator === 'undefined') return null
+  // Node 21+ 自带 navigator（language 是进程 locale，如 en-US）但没有 DOM；不能拿它猜界面语言
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return null
   const listed: string[] = []
   if (Array.isArray(navigator.languages)) {
     for (const tag of navigator.languages) if (typeof tag === 'string') listed.push(tag)

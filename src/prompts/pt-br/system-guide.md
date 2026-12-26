@@ -98,6 +98,8 @@ III. Padrões de escrita (valem tanto para memórias novas quanto atualizadas):
 - Extraia de 8 a 13 palavras-chave por entrada.
 - Não use o nome do projeto como palavra-chave; use palavras específicas desta entrada.
 - Prefira entidades centrais, o centro semântico, nomes próprios.
+- Forma em pares: escreva a mesma palavra central em pelo menos 2 palavras-chave diferentes (ex.: "limite de saída aposentado" + "limite de saída 8.2K") — a memória precisa de ≥2 palavras-chave distintas para passar; uma única palavra em chinês é bloqueada.
+- Identificador como palavra-chave: a palavra-chave inteira deve ser um identificador ASCII/numérico (ex.: maxTokens, 0.8.34, 4.11, dsh-loop-breaker) — passa quando aparece literalmente na mensagem; não esconda o identificador dentro de uma frase em chinês; números puros de 1–2 dígitos (7, 11) são filtrados.
 - Escreva as palavras-chave na forma dicionarizada simples — o tokenizador faz stemming das palavras em inglês (running/ran -> run, caches -> cach), então um substantivo no singular já casa com seu plural. Não gaste espaços com as duas formas; gaste-os com conceitos distintos.
 - Pule as stopwords (the, and, is, with, ...) — o tokenizador as descarta, então elas não recuperam nada.
 - Se uma entrada está sendo injetada no momento errado, sem relação com o que você está discutindo, suas palavras-chave foram mal escolhidas. Atualize-as.

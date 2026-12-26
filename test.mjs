@@ -989,6 +989,7 @@ check('stampVerified never moves backwards', dbD.findById(tsFact.id).row.last_ve
 // 状态变更算内容变更（「已完成」列表按它排序）；纯审计字段（editHistory）不算
 dbD.update('fact', tsFact.id, { editHistory: 'jot-remember-win-dream-turn(1)' })
 check('audit-only edit does not bump updated_at', dbD.findById(tsFact.id).row.updated_at === tsAfterContent.updated_at)
+await new Promise((r) => setTimeout(r, 2)) // 跨过同一毫秒：updated_at 按 ms 记，同毫秒相等会误判
 dbD.update('fact', tsFact.id, { status: 'archived' })
 check('status change bumps updated_at', dbD.findById(tsFact.id).row.updated_at > tsAfterContent.updated_at)
 dbD.update('fact', tsFact.id, { status: 'active' })
@@ -1310,10 +1311,10 @@ dbIcon.close()
   dbLease.claimDream('s-lease', 'idle-test-owner', Date.now(), DREAM_LEASE_MS)
   check('#139 活跃租约能被识别', dbLease.hasActiveDreamLease(DREAM_LEASE_MS) === true)
   const beforeLease = openDbCount()
-  sweepIdleDbs(0, DREAM_LEASE_MS)
+  sweepIdleDbs(0, DREAM_LEASE_MS, Date.now() + 1) // now+1：跨过 ttl=0 的同毫秒边界（否则 now-lastUsed=0 不 > ttl）
   check('#139 有活跃 dream 租约的库不被回收', openDbCount() === beforeLease)
   dbLease.releaseDream('s-lease')
-  sweepIdleDbs(0, DREAM_LEASE_MS)
+  sweepIdleDbs(0, DREAM_LEASE_MS, Date.now() + 1) // now+1：跨过 ttl=0 的同毫秒边界（否则 now-lastUsed=0 不 > ttl）
   check('#139 租约释放后可回收', openDbCount() < beforeLease)
 
   // ③ GUI 快照：60s 缓存命中不重开库；失效后立刻读到真状态

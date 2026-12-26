@@ -98,6 +98,8 @@ III. Writing standards (they apply to both new and updated memories):
 - Extract 8-13 keywords per entry.
 - Don't use the project name as a keyword; use words specific to this entry.
 - Prefer core entities, the semantic center, proper nouns.
+- Paired phrasing: put the same core word into at least 2 different keywords (e.g. "output cap retired" + "output cap 8.2K") — a memory needs ≥2 distinct keyword hits to pass; a single Chinese word (two chars) gets blocked.
+- Identifier as a keyword: make the whole keyword an ASCII/numeric identifier (e.g. maxTokens, 0.8.34, 4.11, dsh-loop-breaker) — it passes when it appears verbatim in the message. Don't bury an identifier inside a Chinese phrase, and 1–2 digit pure numbers (7, 11) are filtered out.
 - Write keywords in their plain dictionary form — the tokenizer stems English words (running/ran -> run, caches -> cach), so a singular noun already matches its plural. Don't burn slots on both forms; spend them on distinct concepts instead.
 - Skip stopwords (the, and, is, with, ...) — the tokenizer drops them, so they retrieve nothing.
 - If an entry is being injected at the wrong moment, with no bearing on what you are discussing, its keywords are poorly chosen. Update them.

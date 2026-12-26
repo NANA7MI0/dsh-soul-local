@@ -28,6 +28,8 @@ Look back over your chat history.
 - Think backwards: "which words in a user prompt should make this memory surface?"
 - Not the project name — details specific to the memory itself.
 - Prefer core entities, the semantic center, proper nouns.
+- Paired phrasing: put the same core word into at least 2 different keywords (e.g. "output cap retired" + "output cap 8.2K") — a memory needs ≥2 distinct keyword hits to pass; a single Chinese word (two chars) gets blocked.
+- Identifier as a keyword: make the whole keyword an ASCII/numeric identifier (e.g. maxTokens, 0.8.34, 4.11, dsh-loop-breaker) — it passes when it appears verbatim in the message. Don't bury an identifier inside a Chinese phrase, and 1–2 digit pure numbers (7, 11) are filtered out.
 - Plain dictionary form: the tokenizer stems English words, so a singular noun already matches its plural; skip stopwords, they retrieve nothing.
 3. If you think there is nothing important and nothing to add or update, just reply "no memory needed" and call no tools at all.
 
